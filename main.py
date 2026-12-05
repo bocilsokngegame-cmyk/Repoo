@@ -54,9 +54,9 @@ def build_audio_provider(config: AppConfig) -> CompositeAudioProvider:
 class YukaBot(commands.Bot):
     """Main Discord client coordinating Yuka AI Companion and Yuka Music Player."""
 
-    def __init__(self, config: AppConfig) -> None:
+    def __init__(self, config: AppConfig, *, enable_message_content: bool = True) -> None:
         intents = discord.Intents.default()
-        intents.message_content = True
+        intents.message_content = enable_message_content
         intents.voice_states = True
         intents.guilds = True
 
@@ -167,9 +167,19 @@ async def async_main() -> None:
     )
     config.validate_for_runtime()
 
-    bot = YukaBot(config)
-    async with bot:
-        await bot.start(config.discord_token)
+    try:
+        bot = YukaBot(config, enable_message_content=True)
+        async with bot:
+            await bot.start(config.discord_token)
+    except discord.PrivilegedIntentsRequired:
+        logger.warning(
+            "Message Content Intent belum diaktifkan di Discord Developer Portal! "
+            "Menyambung ulang dalam mode tanpa Message Content Intent "
+            "(Slash commands, DM, dan @mention ke Yuka tetap berfungsi normal)."
+        )
+        fallback_bot = YukaBot(config, enable_message_content=False)
+        async with fallback_bot:
+            await fallback_bot.start(config.discord_token)
 
 
 def main() -> None:
