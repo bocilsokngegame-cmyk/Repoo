@@ -1,0 +1,8 @@
+# Runtime dependencies (lean for free Pterodactyl containers)
+discord.py[voice]>=2.4.0,<3.0.0
+openai>=1.50.0,<3.0.0
+aiosqlite>=0.20.0,<1.0.0
+aiohttp>=3.9.0,<4.0.0
+python-dotenv>=1.0.1,<2.0.0
+# Bundles a static ffmpeg binary (with libopus) via pip for rootless Pterodactyl containers
+imageio-ffmpeg>=0.5.1,<1.0.0
