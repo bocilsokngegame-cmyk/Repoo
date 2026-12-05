@@ -54,11 +54,18 @@ def build_audio_provider(config: AppConfig) -> CompositeAudioProvider:
 class YukaBot(commands.Bot):
     """Main Discord client coordinating Yuka AI Companion and Yuka Music Player."""
 
-    def __init__(self, config: AppConfig, *, enable_message_content: bool = True) -> None:
+    def __init__(
+        self,
+        config: AppConfig,
+        *,
+        enable_message_content: bool = True,
+        sync_commands: bool = True,
+    ) -> None:
         intents = discord.Intents.default()
         intents.message_content = enable_message_content
         intents.voice_states = True
         intents.guilds = True
+        self._sync_commands = sync_commands
 
         super().__init__(
             command_prefix=commands.when_mentioned,
@@ -141,8 +148,9 @@ class YukaBot(commands.Bot):
             )
         )
 
-        synced = await self.tree.sync()
-        logger.info("Synced %d global application command(s).", len(synced))
+        if self._sync_commands:
+            synced = await self.tree.sync()
+            logger.info("Synced %d global application command(s).", len(synced))
 
     async def on_ready(self) -> None:
         logger.info(
@@ -177,7 +185,7 @@ async def async_main() -> None:
             "Menyambung ulang dalam mode tanpa Message Content Intent "
             "(Slash commands, DM, dan @mention ke Yuka tetap berfungsi normal)."
         )
-        fallback_bot = YukaBot(config, enable_message_content=False)
+        fallback_bot = YukaBot(config, enable_message_content=False, sync_commands=False)
         async with fallback_bot:
             await fallback_bot.start(config.discord_token)
 
