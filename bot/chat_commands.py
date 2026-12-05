@@ -117,7 +117,17 @@ class ChatCommandsCog(commands.Cog, name="YukaAI"):
             guild_id=guild_id,
             message_text=message,
         )
-        await interaction.followup.send(reply[:2000])
+        sender_name = interaction.user.display_name
+        header = f"> **{sender_name}:** {message}\n\n"
+        combined = f"{header}{reply}"
+        if len(combined) <= 2000:
+            await interaction.followup.send(combined)
+        else:
+            await interaction.followup.send(header[:2000])
+            remaining = reply
+            while remaining:
+                await interaction.followup.send(remaining[:2000])
+                remaining = remaining[2000:]
 
     @app_commands.command(
         name="clear_context",
