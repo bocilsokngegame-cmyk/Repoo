@@ -42,8 +42,8 @@ Bot pendamping virtual **Yuka-chan** (Bahasa Indonesia kasual, ringan bergaya ts
      DISCORD_TOKEN=isi_bot_token_kamu
      OWNER_ID=isi_uid_discord_kamu
      OPENAI_API_KEY=isi_api_key_ai_kamu
-     OPENAI_BASE_URL=https://api.openai.com/v1
-     OPENAI_MODEL=gpt-4o-mini
+     OPENAI_BASE_URL=https://api.relayrouter.app/v1
+     OPENAI_MODEL=auto
      ```
 5. Klik **Start** di tab **Console** Pterodactyl! Panel akan otomatis pull repo GitHub kamu, install `requirements.txt`, menjalankan migrasi SQLite, dan menyalakan Yuka-chan.
 

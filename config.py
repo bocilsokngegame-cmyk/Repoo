@@ -91,7 +91,7 @@ class AppConfig:
     ai_chat_channel_ids: frozenset[int] = field(default_factory=frozenset)
 
     openai_api_key: str = field(default="", repr=False)
-    openai_base_url: str = "https://api.openai.com/v1"
+    openai_base_url: str = "https://api.relayrouter.app/v1"
     openai_model: str = "gpt-4o-mini"
     ai_max_tokens: int = 600
     ai_temperature: float = 0.75
@@ -153,7 +153,7 @@ class AppConfig:
             owner_id=owner_id,
             ai_chat_channel_ids=_parse_int_set(os.getenv("AI_CHAT_CHANNEL_IDS", "")),
             openai_api_key=os.getenv("OPENAI_API_KEY", "").strip(),
-            openai_base_url=os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").strip(),
+            openai_base_url=os.getenv("OPENAI_BASE_URL", "https://api.relayrouter.app/v1").strip(),
             openai_model=os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip(),
             ai_max_tokens=int(os.getenv("AI_MAX_TOKENS", "600")),
             ai_temperature=float(os.getenv("AI_TEMPERATURE", "0.75")),

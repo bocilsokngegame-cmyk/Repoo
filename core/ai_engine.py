@@ -4,7 +4,7 @@ import logging
 from collections.abc import Callable
 from typing import Any, Protocol
 
-from openai import APIConnectionError, APIError, APITimeoutError, AsyncOpenAI
+from openai import APIConnectionError, APIError, APIStatusError, APITimeoutError, AsyncOpenAI
 
 from core.context import ConversationContextManager
 from core.memory import OwnerMemoryService
@@ -26,7 +26,7 @@ class OpenAIChatClient:
         self,
         *,
         api_key: str,
-        base_url: str = "https://api.openai.com/v1",
+        base_url: str = "https://api.relayrouter.app/v1",
         model: str = "gpt-4o-mini",
         max_tokens: int = 600,
         temperature: float = 0.75,
@@ -34,6 +34,7 @@ class OpenAIChatClient:
     ) -> None:
         self._configured = bool(api_key and api_key != "your_openai_or_compatible_api_key_here")
         self._model = model
+        self._resolved_fallback_model: str | None = None
         self._max_tokens = max_tokens
         self._temperature = temperature
         self._client: AsyncOpenAI | None = (
@@ -50,6 +51,35 @@ class OpenAIChatClient:
     def is_configured(self) -> bool:
         return self._configured
 
+    async def _discover_available_model(self) -> str | None:
+        if self._client is None:
+            return None
+        if self._resolved_fallback_model:
+            return self._resolved_fallback_model
+        try:
+            page = await self._client.models.list()
+            excluded = ("embedding", "whisper", "tts", "dall-e", "moderation", "rerank")
+            ids = [m.id for m in page.data if m.id and not any(k in m.id.lower() for k in excluded)]
+            for preferred in (
+                "gpt-4o-mini",
+                "gpt-4.1-mini",
+                "gemini-2.5-flash",
+                "gpt-4o",
+                "deepseek-chat",
+            ):
+                for mid in ids:
+                    if preferred in mid.lower():
+                        self._resolved_fallback_model = mid
+                        logger.info("Auto-selected RelayRouter model: %s", mid)
+                        return mid
+            if ids:
+                self._resolved_fallback_model = ids[0]
+                logger.info("Auto-selected first available model: %s", ids[0])
+                return ids[0]
+        except Exception:
+            logger.debug("Could not auto-discover models from endpoint", exc_info=True)
+        return None
+
     async def complete(self, messages: list[dict[str, str]]) -> str:
         if self._client is None:
             return (
@@ -57,12 +87,33 @@ class OpenAIChatClient:
                 "Isi dulu API key-nya supaya Yuka bisa ngobrol penuh ya~ (musik tetap jalan normal kok! 🎧)"
             )
 
-        response = await self._client.chat.completions.create(
-            model=self._model,
-            messages=messages,  # type: ignore[arg-type]
-            max_tokens=self._max_tokens,
-            temperature=self._temperature,
-        )
+        active_model = self._resolved_fallback_model or self._model
+        if active_model.lower() == "auto":
+            discovered = await self._discover_available_model()
+            active_model = discovered or "gpt-4o-mini"
+
+        try:
+            response = await self._client.chat.completions.create(
+                model=active_model,
+                messages=messages,  # type: ignore[arg-type]
+                max_tokens=self._max_tokens,
+                temperature=self._temperature,
+            )
+        except APIStatusError as exc:
+            if exc.status_code in {400, 403, 404, 503} and self._resolved_fallback_model is None:
+                fallback = await self._discover_available_model()
+                if fallback and fallback != active_model:
+                    response = await self._client.chat.completions.create(
+                        model=fallback,
+                        messages=messages,  # type: ignore[arg-type]
+                        max_tokens=self._max_tokens,
+                        temperature=self._temperature,
+                    )
+                else:
+                    raise
+            else:
+                raise
+
         choice = response.choices[0] if response.choices else None
         content = (choice.message.content if choice and choice.message else None) or ""
         return (
