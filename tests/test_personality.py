@@ -108,3 +108,20 @@ async def test_personality_rejects_boundary_bypass_and_secrets(
         await service.set_personality(user_id=OWNER_ID, custom_text=unsafe_text)
 
     assert await service.get_personality(user_id=OWNER_ID) == "Gaya chat santai ala WA."
+
+
+def test_human_mode_rules_present_in_base_system_prompt() -> None:
+    prompts_dir = Path(__file__).resolve().parent.parent / "prompts"
+    msg = PersonalityLoader(prompts_dir).build_system_message(memories=[], music_snapshot=None)
+    assert "/HUMAN" in msg
+    assert "burstiness" in msg
+
+
+def test_compute_remaining_typing_delay() -> None:
+    from bot.events import compute_remaining_typing_delay
+
+    fast_delay = compute_remaining_typing_delay(reply_length=100, elapsed_seconds=0.1)
+    assert 0.5 <= fast_delay <= 1.8
+
+    slow_delay = compute_remaining_typing_delay(reply_length=100, elapsed_seconds=2.5)
+    assert slow_delay == 0.0

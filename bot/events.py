@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
+import time
 
 import discord
 from discord.ext import commands
@@ -11,6 +13,12 @@ from core.owner_guard import OWNER_ONLY_NOTICE, OwnerGuard
 from music.manager import GuildPlayerManager
 
 logger = logging.getLogger(__name__)
+
+
+def compute_remaining_typing_delay(reply_length: int, elapsed_seconds: float) -> float:
+    """Keeps Discord's typing indicator active for a natural human-like cadence."""
+    target = min(1.8, max(0.6, reply_length * 0.012))
+    return max(0.0, target - elapsed_seconds)
 
 
 def split_discord_message(text: str, *, limit: int = 1950) -> list[str]:
@@ -102,12 +110,16 @@ class YukaEventsCog(commands.Cog, name="Events"):
 
         guild_id = message.guild.id if message.guild is not None else None
         async with message.channel.typing():
+            started = time.monotonic()
             reply_text = await self._ai.generate_reply(
                 user_id=message.author.id,
                 channel_id=message.channel.id,
                 guild_id=guild_id,
                 message_text=cleaned,
             )
+            delay = compute_remaining_typing_delay(len(reply_text), time.monotonic() - started)
+            if delay > 0:
+                await asyncio.sleep(delay)
 
         chunks = split_discord_message(reply_text)
         for idx, chunk in enumerate(chunks):
