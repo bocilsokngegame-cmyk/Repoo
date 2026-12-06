@@ -14,7 +14,13 @@ from core.owner_guard import (
     OWNER_ONLY_NOTICE,
     OwnerAccessDeniedError,
     OwnerGuard,
+    OwnerOnlyModal,
     OwnerOnlyView,
+)
+from core.personality import (
+    MAX_PERSONALITY_LENGTH,
+    OwnerPersonalityService,
+    UnsafePersonalityError,
 )
 from database.models import MemoryCategory
 
@@ -54,12 +60,84 @@ class ConfirmClearMemoryView(OwnerOnlyView):
         )
 
 
+class EditPersonalityModal(OwnerOnlyModal):
+    """Owner-only modal editor for customizing Yuka-chan's speaking style."""
+
+    def __init__(
+        self,
+        guard: OwnerGuard,
+        personality_service: OwnerPersonalityService,
+        current_text: str | None = None,
+    ) -> None:
+        super().__init__(guard, title="Edit Kepribadian Yuka-chan")
+        self._personality = personality_service
+        self.custom_input: discord.ui.TextInput[Any] = discord.ui.TextInput(
+            label="Gaya Bicara & Kepribadian Tambahan",
+            style=discord.TextStyle.paragraph,
+            placeholder=(
+                "Contoh: Gaya chat santai ala WA, agak usil kalau bahas game, "
+                "sering ingatkan istirahat..."
+            ),
+            default=current_text or "",
+            required=True,
+            max_length=MAX_PERSONALITY_LENGTH,
+        )
+        self.add_item(self.custom_input)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        try:
+            saved = await self._personality.set_personality(
+                user_id=interaction.user.id,
+                custom_text=self.custom_input.value,
+            )
+            await interaction.response.send_message(
+                f"✨ Kepribadian tambahan Yuka berhasil disimpan!\n```\n{saved[:1500]}\n```",
+                ephemeral=True,
+            )
+        except UnsafePersonalityError as exc:
+            await interaction.response.send_message(f"⚠️ {exc.user_message}", ephemeral=True)
+
+
+class PersonalityControlView(OwnerOnlyView):
+    """Owner-only buttons to edit via modal or reset custom personality."""
+
+    def __init__(
+        self,
+        guard: OwnerGuard,
+        personality_service: OwnerPersonalityService,
+    ) -> None:
+        super().__init__(guard, timeout=180.0)
+        self._personality = personality_service
+
+    @discord.ui.button(label="Edit via Popup", emoji="✏️", style=discord.ButtonStyle.primary)
+    async def edit_btn(
+        self, interaction: discord.Interaction, button: discord.ui.Button[Any]
+    ) -> None:
+        current = await self._personality.get_personality(user_id=interaction.user.id)
+        modal = EditPersonalityModal(self._guard, self._personality, current_text=current)
+        await interaction.response.send_modal(modal)
+
+    @discord.ui.button(label="Reset ke Default", emoji="🔄", style=discord.ButtonStyle.secondary)
+    async def reset_btn(
+        self, interaction: discord.Interaction, button: discord.ui.Button[Any]
+    ) -> None:
+        await self._personality.reset_personality(user_id=interaction.user.id)
+        await interaction.response.edit_message(
+            content="🔄 Kepribadian Yuka sudah dikembalikan ke setelan bawaan **Default v2.2**.",
+            view=self,
+        )
+
+
 class ChatCommandsCog(commands.Cog, name="YukaAI"):
-    """Owner-only AI chat and memory management slash commands."""
+    """Owner-only AI chat, personality, and memory management slash commands."""
 
     memory_group = app_commands.Group(
         name="memory",
         description="Kelola memori jangka panjang Yuka-chan (khusus Owner)",
+    )
+    personality_group = app_commands.Group(
+        name="personality",
+        description="Lihat, ubah, atau reset gaya kepribadian Yuka-chan (khusus Owner)",
     )
 
     def __init__(
@@ -70,12 +148,14 @@ class ChatCommandsCog(commands.Cog, name="YukaAI"):
         ai_engine: YukaAIEngine,
         memory_service: OwnerMemoryService,
         context_manager: ConversationContextManager,
+        personality_service: OwnerPersonalityService | None = None,
     ) -> None:
         self.bot = bot
         self._guard = guard
         self._ai = ai_engine
         self._memory = memory_service
         self._context = context_manager
+        self._personality = personality_service
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if self._guard.ensure_interaction(interaction):
@@ -249,3 +329,91 @@ class ChatCommandsCog(commands.Cog, name="YukaAI"):
             view=view,
             ephemeral=True,
         )
+
+    @personality_group.command(
+        name="edit",
+        description="Ubah gaya bicara/kepribadian tambahan Yuka (kosongkan untuk buka popup editor)",
+    )
+    @app_commands.describe(
+        instruksi="Instruksi gaya bicara tambahan (opsional; kosongkan untuk buka popup multi-baris)"
+    )
+    async def personality_edit_cmd(
+        self, interaction: discord.Interaction, instruksi: str | None = None
+    ) -> None:
+        if not self._guard.ensure_interaction(interaction):
+            await interaction.response.send_message(OWNER_ONLY_NOTICE, ephemeral=True)
+            return
+        if self._personality is None:
+            await interaction.response.send_message(
+                "Layanan kepribadian belum aktif.", ephemeral=True
+            )
+            return
+
+        if instruksi is None:
+            current = await self._personality.get_personality(user_id=interaction.user.id)
+            modal = EditPersonalityModal(self._guard, self._personality, current_text=current)
+            await interaction.response.send_modal(modal)
+            return
+
+        try:
+            saved = await self._personality.set_personality(
+                user_id=interaction.user.id,
+                custom_text=instruksi,
+            )
+            await interaction.response.send_message(
+                f"✨ Kepribadian tambahan Yuka berhasil disimpan!\n```\n{saved[:1500]}\n```",
+                ephemeral=True,
+            )
+        except UnsafePersonalityError as exc:
+            await interaction.response.send_message(f"⚠️ {exc.user_message}", ephemeral=True)
+
+    @personality_group.command(
+        name="view",
+        description="Lihat pengaturan kepribadian tambahan Yuka yang sedang aktif",
+    )
+    async def personality_view_cmd(self, interaction: discord.Interaction) -> None:
+        if not self._guard.ensure_interaction(interaction):
+            await interaction.response.send_message(OWNER_ONLY_NOTICE, ephemeral=True)
+            return
+        if self._personality is None:
+            await interaction.response.send_message(
+                "Layanan kepribadian belum aktif.", ephemeral=True
+            )
+            return
+
+        current = await self._personality.get_personality(user_id=interaction.user.id)
+        view = PersonalityControlView(self._guard, self._personality)
+        if current:
+            body = f"🎭 **Kepribadian Tambahan Yuka yang Aktif:**\n```\n{current[:1500]}\n```"
+        else:
+            body = (
+                "🎭 Saat ini memakai kepribadian bawaan **Default v2.2** "
+                "(belum ada tambahan kustom)."
+            )
+        await interaction.response.send_message(body, view=view, ephemeral=True)
+
+    @personality_group.command(
+        name="reset",
+        description="Kembalikan kepribadian Yuka ke setelan bawaan Default v2.2",
+    )
+    async def personality_reset_cmd(self, interaction: discord.Interaction) -> None:
+        if not self._guard.ensure_interaction(interaction):
+            await interaction.response.send_message(OWNER_ONLY_NOTICE, ephemeral=True)
+            return
+        if self._personality is None:
+            await interaction.response.send_message(
+                "Layanan kepribadian belum aktif.", ephemeral=True
+            )
+            return
+
+        removed = await self._personality.reset_personality(user_id=interaction.user.id)
+        if removed:
+            await interaction.response.send_message(
+                "🔄 Kepribadian tambahan dihapus; Yuka kembali ke setelan bawaan **Default v2.2**.",
+                ephemeral=True,
+            )
+        else:
+            await interaction.response.send_message(
+                "ℹ️ Kepribadian Yuka memang sudah dalam setelan bawaan **Default v2.2**.",
+                ephemeral=True,
+            )

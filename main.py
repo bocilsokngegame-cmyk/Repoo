@@ -19,10 +19,11 @@ from core.ai_engine import OpenAIChatClient, YukaAIEngine
 from core.context import ConversationContextManager
 from core.memory import OwnerMemoryService
 from core.owner_guard import OwnerGuard
-from core.personality import PersonalityLoader
+from core.personality import OwnerPersonalityService, PersonalityLoader
 from database.database import DatabaseManager
 from database.memory_repository import SQLiteMemoryRepository
 from database.music_repository import SQLiteMusicRepository
+from database.personality_repository import SQLitePersonalityRepository
 from music.manager import GuildPlayerManager
 from music.panel import PanelController
 from music.permissions import MusicPermissionPolicy
@@ -81,6 +82,7 @@ class YukaBot(commands.Bot):
         self.db = DatabaseManager(config.database_path)
         self.music_repo = SQLiteMusicRepository(self.db)
         self.memory_repo = SQLiteMemoryRepository(self.db)
+        self.personality_repo = SQLitePersonalityRepository(self.db)
 
         self.owner_guard = OwnerGuard(config.owner_id)
         self.music_permissions = MusicPermissionPolicy()
@@ -107,6 +109,9 @@ class YukaBot(commands.Bot):
         )
 
         self.personality = PersonalityLoader(config.prompts_dir)
+        self.personality_service = OwnerPersonalityService(
+            self.personality_repo, self.personality, self.owner_guard
+        )
         self.memory_service = OwnerMemoryService(self.memory_repo, self.owner_guard)
         self.context_manager = ConversationContextManager(
             personality=self.personality,
@@ -131,6 +136,7 @@ class YukaBot(commands.Bot):
 
     async def setup_hook(self) -> None:
         await self.db.initialize()
+        await self.personality_service.restore_from_database()
         await self.player_manager.restore_from_database()
 
         await self.add_cog(MusicCommandsCog(self, self.music_service, self.panel_controller))
@@ -141,6 +147,7 @@ class YukaBot(commands.Bot):
                 ai_engine=self.ai_engine,
                 memory_service=self.memory_service,
                 context_manager=self.context_manager,
+                personality_service=self.personality_service,
             )
         )
         await self.add_cog(
