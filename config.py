@@ -122,12 +122,33 @@ class AppConfig:
         if self.owner_id <= 0 or self.owner_id == 123456789012345678:
             missing.append("OWNER_ID (valid Discord user snowflake)")
         if missing:
-            raise ValueError(f"Missing or placeholder configuration in .env: {', '.join(missing)}")
+            app_root = Path(__file__).resolve().parent
+            try:
+                found_env_files = [p.name for p in app_root.iterdir() if "env" in p.name.lower()]
+            except OSError:
+                found_env_files = []
+            raise ValueError(
+                f"Missing or placeholder configuration: {', '.join(missing)}. "
+                f"Pastikan file '.env' sudah dibuat dan di-Save di root server ({app_root}); "
+                f"file terdeteksi saat ini: {found_env_files}"
+            )
 
     @classmethod
     def from_env(cls, env_file: str | Path | None = ".env") -> AppConfig:
-        if env_file is not None and Path(env_file).exists():
-            load_dotenv(dotenv_path=env_file, override=False)
+        base_dir = Path(__file__).resolve().parent
+        if env_file is not None:
+            if str(env_file) == ".env":
+                for candidate in (
+                    Path.cwd() / ".env",
+                    base_dir / ".env",
+                    base_dir / "env",
+                    base_dir / ".env.txt",
+                ):
+                    if candidate.is_file():
+                        load_dotenv(dotenv_path=candidate, override=False)
+                        break
+            elif Path(env_file).is_file():
+                load_dotenv(dotenv_path=env_file, override=False)
 
         raw_owner = os.getenv("OWNER_ID", "0").strip()
         try:
@@ -143,7 +164,6 @@ class AppConfig:
         max_history = max(5, int(os.getenv("MAX_HISTORY_SIZE", "50")))
         autoplay_batch = max(1, min(10, int(os.getenv("AUTOPLAY_BATCH_SIZE", "3"))))
 
-        base_dir = Path(__file__).resolve().parent
         db_raw = Path(os.getenv("DATABASE_PATH", "data/yuka.db"))
         db_path = db_raw if db_raw.is_absolute() else (base_dir / db_raw)
         prompts_dir = base_dir / "prompts"

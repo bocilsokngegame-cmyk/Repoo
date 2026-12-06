@@ -1,6 +1,4 @@
-# Runtime dependencies (lean for free Pterodactyl containers; ffmpeg installed on demand if missing)
-discord.py[voice]>=2.4.0,<3.0.0
-openai>=1.50.0,<3.0.0
-aiosqlite>=0.20.0,<1.0.0
-aiohttp>=3.9.0,<4.0.0
-python-dotenv>=1.0.1,<2.0.0
+# Intentionally empty for Pterodactyl/Wispbyte compatibility:
+# Wispbyte's default `pip install --prefix .local -r requirements.txt` fails when `.local`
+# is read-only. Runtime dependencies in `requirements-runtime.txt` are installed automatically
+# by `bootstrap.py` into a writable directory on startup.

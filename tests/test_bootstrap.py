@@ -35,6 +35,33 @@ def test_ensure_runtime_dependencies_skips_pip_when_already_available(
     assert called is False
 
 
+def test_ensure_runtime_dependencies_uses_requirements_runtime_txt(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    runtime_req = tmp_path / "requirements-runtime.txt"
+    runtime_req.write_text("discord.py\n", encoding="utf-8")
+    (tmp_path / "requirements.txt").write_text("# empty\n", encoding="utf-8")
+
+    captured_cmds: list[list[str]] = []
+
+    def fake_check_call(cmd: list[str], **kwargs: object) -> int:
+        captured_cmds.append(list(cmd))
+        return 0
+
+    monkeypatch.setattr(subprocess, "check_call", fake_check_call)
+    monkeypatch.setattr(
+        importlib.util,
+        "find_spec",
+        lambda name: None if name == "discord" else SimpleNamespace(name=name),
+    )
+    monkeypatch.setenv("SKIP_FFMPEG_BOOTSTRAP", "1")
+
+    bootstrap.ensure_runtime_dependencies(app_dir=tmp_path)
+    assert len(captured_cmds) == 1
+    assert str(runtime_req) in captured_cmds[0]
+    assert "--quiet" in captured_cmds[0]
+
+
 def test_pick_writable_package_dir_falls_back_to_temp_on_permission_error(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from config import AppConfig, SecretRedactingFilter
-from core.ai_engine import YukaAIEngine
+from core.ai_engine import OpenAIChatClient, YukaAIEngine
 from core.context import ConversationContextManager
 from core.memory import OwnerMemoryService
 from core.owner_guard import OwnerAccessDeniedError, OwnerGuard, OwnerOnlyView
@@ -134,3 +134,50 @@ def test_secret_redaction_in_config_and_logs() -> None:
     assert fake_sk not in record.msg
     assert "SUPER_SECRET_DISCORD_TOKEN_12345" not in record.msg
     assert "[REDACTED]" in record.msg
+
+
+async def test_openai_chat_client_aiohttp_completion_and_unconfigured() -> None:
+    unconfigured = OpenAIChatClient(api_key="")
+    assert unconfigured.is_configured is False
+    msg = await unconfigured.complete([{"role": "user", "content": "Halo"}])
+    assert "OPENAI_API_KEY" in msg
+
+    captured: list[tuple[str, dict[str, object]]] = []
+
+    class FakeResponse:
+        status = 200
+
+        async def json(self) -> dict[str, object]:
+            return {"choices": [{"message": {"content": "E-EHH?! Evaneechan manggil aku? >w<"}}]}
+
+        async def __aenter__(self) -> FakeResponse:
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            return None
+
+    class FakeSession:
+        closed = False
+
+        def post(
+            self,
+            url: str,
+            *,
+            headers: dict[str, str],
+            json: dict[str, object],
+        ) -> FakeResponse:
+            captured.append((url, json))
+            return FakeResponse()
+
+    client = OpenAIChatClient(
+        api_key="test-key-123",
+        base_url="https://api.relayrouter.app/v1",
+        model="gpt-6-luna",
+        session=FakeSession(),  # type: ignore[arg-type]
+    )
+    assert client.is_configured is True
+    reply = await client.complete([{"role": "user", "content": "Yukaaa"}])
+    assert "Evaneechan" in reply
+    assert len(captured) == 1
+    assert captured[0][0] == "https://api.relayrouter.app/v1/chat/completions"
+    assert captured[0][1]["model"] == "gpt-6-luna"

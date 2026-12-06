@@ -14,7 +14,6 @@ REQUIRED_MODULES: tuple[str, ...] = (
     "discord",
     "nacl",
     "davey",
-    "openai",
     "aiosqlite",
     "aiohttp",
     "dotenv",
@@ -65,7 +64,9 @@ def ensure_runtime_dependencies(app_dir: Path | None = None) -> None:
     importlib.invalidate_caches()
 
     missing = [name for name in REQUIRED_MODULES if importlib.util.find_spec(name) is None]
-    req_file = root / "requirements.txt"
+    req_file = root / "requirements-runtime.txt"
+    if not req_file.is_file():
+        req_file = root / "requirements.txt"
 
     if missing and req_file.is_file():
         target_dir = pick_writable_package_dir(root)
@@ -82,6 +83,7 @@ def ensure_runtime_dependencies(app_dir: Path | None = None) -> None:
                 "-m",
                 "pip",
                 "install",
+                "--quiet",
                 "--no-cache-dir",
                 "--disable-pip-version-check",
                 "--target",
@@ -93,6 +95,7 @@ def ensure_runtime_dependencies(app_dir: Path | None = None) -> None:
         )
         _activate_dir(target_dir)
         importlib.invalidate_caches()
+        print("[bootstrap] Dependencies installed successfully.", file=sys.stderr, flush=True)
 
     ffmpeg_bin = os.getenv("FFMPEG_EXECUTABLE", "ffmpeg")
     skip_ffmpeg = os.getenv("SKIP_FFMPEG_BOOTSTRAP", "").strip().lower() in {"1", "true"}
