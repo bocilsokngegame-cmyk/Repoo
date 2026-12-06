@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+# ruff: noqa: E402
+from bootstrap import ensure_runtime_dependencies
+
+ensure_runtime_dependencies()
+
 import asyncio
 import logging
 

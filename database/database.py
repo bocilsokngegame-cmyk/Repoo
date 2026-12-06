@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import tempfile
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -29,9 +30,23 @@ class DatabaseManager:
 
     async def initialize(self) -> None:
         if str(self._db_path) != ":memory:":
-            self._db_path.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                self._db_path.parent.mkdir(parents=True, exist_ok=True)
+                self._conn = await aiosqlite.connect(str(self._db_path), isolation_level=None)
+            except (OSError, aiosqlite.OperationalError) as exc:
+                fallback_path = Path(tempfile.gettempdir()) / "yuka-discord" / self._db_path.name
+                fallback_path.parent.mkdir(parents=True, exist_ok=True)
+                logger.warning(
+                    "Primary database path %s is not writable (%s); falling back to %s",
+                    self._db_path,
+                    exc,
+                    fallback_path,
+                )
+                self._db_path = fallback_path
+                self._conn = await aiosqlite.connect(str(self._db_path), isolation_level=None)
+        else:
+            self._conn = await aiosqlite.connect(":memory:", isolation_level=None)
 
-        self._conn = await aiosqlite.connect(str(self._db_path), isolation_level=None)
         self._conn.row_factory = aiosqlite.Row
         await self._conn.execute("PRAGMA foreign_keys = ON;")
         await self._conn.execute("PRAGMA journal_mode = WAL;")
